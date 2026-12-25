@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-obsidian: #0b0a09;
+  --color-obsidian-elevated: #141210;
+  --color-glass: rgba(16, 15, 14, 0.72);
+  --color-gold: #d4af37;
+  --color-gold-light: #e8cc6b;
+  --color-gold-border: rgba(212, 175, 55, 0.28);
+  --color-ivory: #f6f2e9;
+  --color-ivory-muted: #c8c1b4;
+  --color-terracotta: #8b2f1d;
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-obsidian);
+    color: var(--color-ivory);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-obsidian);
+    color: var(--color-ivory);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+  }
+}
+
+@layer utilities {
+  .luxury-glass {
+    background: var(--color-glass);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(212, 175, 55, 0.18);
+  }
+
+  .gold-text {
+    background: linear-gradient(135deg, #f2dc85 0%, #d4af37 50%, #a68621 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .gold-rule {
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(212, 175, 55, 0.65) 50%,
+      transparent 100%
+    );
+  }
+
+  .subtle-noise {
+    background-image: radial-gradient(
+      rgba(212, 175, 55, 0.06) 1px,
+      transparent 0
+    );
+    background-size: 28px 28px;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b0a09;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.6);
+}
