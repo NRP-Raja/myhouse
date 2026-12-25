@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/examples/jsm/loaders/DRACOLoader.js';
+import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {Camera, ChevronRight, Image as ImageIcon, Layers, Sun, Moon, Sunrise, X} from 'lucide-react';
 
 export type FloorKey = 'all' | 'ground' | 'first' | 'rooftop' | 'garden';
@@ -132,16 +133,23 @@ export const Residence3DViewer: React.FC = () => {
 
     const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.22;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(renderer.domElement);
+
+    // Subtle real-time PBR environment lighting (fixes dark/flat glTF metals, glass & walls like Blender HDRI!)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.72;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.055;
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.minDistance = 1.2;
     controls.maxDistance = 58;
@@ -154,12 +162,12 @@ export const Residence3DViewer: React.FC = () => {
     };
     controls.addEventListener('start', stopFly);
 
-    // Sky/Sun + Warm 3000K interior lighting rig
-    const hemiLight = new THREE.HemisphereLight('#ffdcb8', '#2a241e', 0.9);
+    // Sky/Sun + Warm 3000K interior lighting rig (matched to polished Blender golden-hour look)
+    const hemiLight = new THREE.HemisphereLight('#fff3e4', '#8e7e67', 1.35);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight('#ffb870', 2.8);
-    sunLight.position.set(18, 14, 16);
+    const sunLight = new THREE.DirectionalLight('#ffd3a6', 2.45);
+    sunLight.position.set(18, 16, 18);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 2;
@@ -169,8 +177,14 @@ export const Residence3DViewer: React.FC = () => {
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.bias = -0.0006;
+    sunLight.shadow.normalBias = 0.03;
     scene.add(sunLight);
+
+    // Soft cool fill light from opposite sky side so brick & grass shadows never turn black
+    const fillLight = new THREE.DirectionalLight('#cfe0f5', 0.85);
+    fillLight.position.set(-16, 10, -12);
+    scene.add(fillLight);
 
     const warmPoints: THREE.PointLight[] = [];
     const interiorPositions: [number, number, number, number][] = [
@@ -200,28 +214,109 @@ export const Residence3DViewer: React.FC = () => {
     const boxTmp = new THREE.Box3();
     const centerTmp = new THREE.Vector3();
 
+    // Clean warm off-white plaster micro-texture (replaces patchy glTF ShaderNodeMix fallback)
+    const stuccoCanvas = document.createElement('canvas');
+    stuccoCanvas.width = 256;
+    stuccoCanvas.height = 256;
+    const sctx = stuccoCanvas.getContext('2d');
+    if (sctx) {
+      sctx.fillStyle = '#ece6dc';
+      sctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 6000; i++) {
+        const px = Math.random() * 256;
+        const py = Math.random() * 256;
+        const a = Math.random() * 0.045;
+        sctx.fillStyle = Math.random() > 0.5 ? `rgba(255,252,245,${a})` : `rgba(175,165,150,${a})`;
+        sctx.fillRect(px, py, 2 + Math.random() * 3, 2 + Math.random() * 3);
+      }
+    }
+    const cleanStuccoTex = new THREE.CanvasTexture(stuccoCanvas);
+    cleanStuccoTex.wrapS = THREE.RepeatWrapping;
+    cleanStuccoTex.wrapT = THREE.RepeatWrapping;
+    cleanStuccoTex.repeat.set(3, 3);
+    cleanStuccoTex.colorSpace = THREE.SRGBColorSpace;
+
+    const cleanStuccoMat = new THREE.MeshStandardMaterial({
+      name: 'Clean_Warm_OffWhite_Stucco',
+      color: new THREE.Color('#efe9df'),
+      map: cleanStuccoTex,
+      roughness: 0.88,
+      metalness: 0.0,
+    });
+    const cleanLawnMat = new THREE.MeshStandardMaterial({
+      name: 'Clean_Sunlit_Lawn',
+      color: new THREE.Color('#6a774b'),
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    const cleanAluMat = new THREE.MeshStandardMaterial({
+      name: 'Clean_MatteBlack_Alu',
+      color: new THREE.Color('#232528'),
+      roughness: 0.34,
+      metalness: 0.78,
+    });
+    const cleanSteelMat = new THREE.MeshStandardMaterial({
+      name: 'Clean_Brushed_Steel',
+      color: new THREE.Color('#c5c9cf'),
+      roughness: 0.26,
+      metalness: 0.88,
+    });
+
     gltfLoader.load(
       '/models/nepali_house.glb',
       (gltf) => {
         const root = gltf.scene;
+        const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
         root.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
-            mesh.castShadow = true;
+            const n = mesh.name.toLowerCase();
+            const isTinyFoliage = n.includes('hoja') || n.includes('leaf') || n.includes('shrub') || n.includes('flower');
+            // Skip shadow-casting on tiny leaf micro-meshes for silky smooth 60 FPS!
+            mesh.castShadow = !isTinyFoliage && !n.includes('site_lawn');
             mesh.receiveShadow = true;
-            // Make glass look crisp & see-through
+
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const m of mats) {
-              if (!m) continue;
-              if (m.name.toLowerCase().includes('glass')) {
+            const patched = mats.map((m) => {
+              if (!m) return m;
+              const mn = (m.name || '').toLowerCase();
+              // Fix patchy glTF ShaderNodeMix stucco -> clean warm off-white plaster matching polished render!
+              if (mn.includes('stucco') || mn.includes('concrete_wall_003')) {
+                return cleanStuccoMat;
+              }
+              // Fix dark muddy lawn -> natural sunlit Nepali garden grass!
+              if (mn.includes('lawn') || mn.includes('grass') || n.includes('site_lawn')) {
+                return cleanLawnMat;
+              }
+              if (mn.includes('aluminum') || mn.includes('alu')) {
+                return cleanAluMat;
+              }
+              if (mn.includes('steel')) {
+                return cleanSteelMat;
+              }
+              if (mn.includes('glass')) {
                 const std = m as THREE.MeshStandardMaterial;
                 std.transparent = true;
-                std.opacity = 0.16;
-                std.roughness = 0.05;
-                std.metalness = 0.1;
+                std.opacity = 0.14;
+                std.roughness = 0.04;
+                std.metalness = 0.08;
                 std.depthWrite = false;
+                return std;
               }
-            }
+              const std = m as THREE.MeshStandardMaterial;
+              // Crisp anisotropic filtering on brick, stone, teak & roof tiles
+              if (std.map) std.map.anisotropy = maxAniso;
+              if (std.normalMap) std.normalMap.anisotropy = maxAniso;
+              if (std.roughnessMap) std.roughnessMap.anisotropy = maxAniso;
+              // Gently brighten dark shadows on real wood & foliage
+              if (mn.includes('teak') || mn.includes('wood')) {
+                std.color = new THREE.Color('#d9b68c');
+                std.roughness = Math.min(std.roughness || 0.5, 0.58);
+              }
+              return std;
+            });
+            mesh.material = Array.isArray(mesh.material) ? patched : patched[0];
+
             boxTmp.setFromObject(mesh);
             if (!boxTmp.isEmpty()) {
               boxTmp.getCenter(centerTmp);
@@ -260,55 +355,64 @@ export const Residence3DViewer: React.FC = () => {
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
 
-    // Animation loop: smooth time-of-day glide, floor lifting, camera fly
+    // Animation loop: frame-rate-independent smooth time-of-day glide, floor lifting, camera fly
     let rafId = 0;
-    const skyDay = new THREE.Color('#9fc4e8');
-    const skyGold = new THREE.Color('#d4a987');
-    const skyEve = new THREE.Color('#272b38');
+    let lastTime = performance.now();
+    const skyDay = new THREE.Color('#c9d9eb');
+    const skyGold = new THREE.Color('#e6c9b2');
+    const skyEve = new THREE.Color('#34394a');
     const skyNight = new THREE.Color('#0c111d');
     const skyCur = new THREE.Color();
-    const sunDay = new THREE.Color('#fff5e4');
-    const sunGold = new THREE.Color('#ffaa5b');
+    const sunDay = new THREE.Color('#fff7eb');
+    const sunGold = new THREE.Color('#ffc287');
     const sunNight = new THREE.Color('#5a75a8');
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      const smooth = 1 - Math.exp(-5.5 * dt);
 
       // 1. Time of day lighting interpolation (12=Noon, 17.2=Golden, 19.5=Evening, 22=Night)
       const h = hourRef.current;
       let sunElev = 0.65;
-      let sunInt = 2.6;
-      let hemiInt = 0.85;
-      let lampMult = 0.5;
-      let exp = 1.0;
+      let sunInt = 2.45;
+      let hemiInt = 1.35;
+      let envInt = 0.72;
+      let lampMult = 0.8;
+      let exp = 1.2;
 
       if (h <= 16.5) {
         const t = THREE.MathUtils.clamp((h - 12) / 4.5, 0, 1);
         skyCur.copy(skyDay).lerp(skyGold, t);
         sunLight.color.copy(sunDay).lerp(sunGold, t);
-        sunElev = THREE.MathUtils.lerp(1.15, 0.34, t);
-        sunInt = THREE.MathUtils.lerp(3.0, 2.5, t);
-        hemiInt = THREE.MathUtils.lerp(1.15, 0.82, t);
-        lampMult = THREE.MathUtils.lerp(0.25, 0.95, t);
-        exp = THREE.MathUtils.lerp(0.95, 1.08, t);
+        sunElev = THREE.MathUtils.lerp(1.15, 0.38, t);
+        sunInt = THREE.MathUtils.lerp(2.7, 2.3, t);
+        hemiInt = THREE.MathUtils.lerp(1.5, 1.28, t);
+        envInt = THREE.MathUtils.lerp(0.85, 0.68, t);
+        lampMult = THREE.MathUtils.lerp(0.4, 1.05, t);
+        exp = THREE.MathUtils.lerp(1.14, 1.24, t);
       } else if (h <= 19.5) {
         const t = THREE.MathUtils.clamp((h - 16.5) / 3.0, 0, 1);
         skyCur.copy(skyGold).lerp(skyEve, t);
         sunLight.color.copy(sunGold).lerp(sunNight, t * 0.7);
-        sunElev = THREE.MathUtils.lerp(0.34, 0.14, t);
-        sunInt = THREE.MathUtils.lerp(2.5, 0.75, t);
-        hemiInt = THREE.MathUtils.lerp(0.82, 0.42, t);
-        lampMult = THREE.MathUtils.lerp(0.95, 1.85, t);
-        exp = THREE.MathUtils.lerp(1.08, 1.15, t);
+        sunElev = THREE.MathUtils.lerp(0.38, 0.14, t);
+        sunInt = THREE.MathUtils.lerp(2.3, 0.85, t);
+        hemiInt = THREE.MathUtils.lerp(1.28, 0.62, t);
+        envInt = THREE.MathUtils.lerp(0.68, 0.38, t);
+        lampMult = THREE.MathUtils.lerp(1.05, 1.95, t);
+        exp = THREE.MathUtils.lerp(1.24, 1.28, t);
       } else {
         const t = THREE.MathUtils.clamp((h - 19.5) / 2.5, 0, 1);
         skyCur.copy(skyEve).lerp(skyNight, t);
         sunLight.color.copy(sunNight);
         sunElev = THREE.MathUtils.lerp(0.14, 0.45, t);
-        sunInt = THREE.MathUtils.lerp(0.75, 0.35, t);
-        hemiInt = THREE.MathUtils.lerp(0.42, 0.26, t);
-        lampMult = THREE.MathUtils.lerp(1.85, 2.4, t);
-        exp = THREE.MathUtils.lerp(1.15, 1.22, t);
+        sunInt = THREE.MathUtils.lerp(0.85, 0.38, t);
+        hemiInt = THREE.MathUtils.lerp(0.62, 0.34, t);
+        envInt = THREE.MathUtils.lerp(0.38, 0.22, t);
+        lampMult = THREE.MathUtils.lerp(1.95, 2.5, t);
+        exp = THREE.MathUtils.lerp(1.28, 1.32, t);
       }
 
       scene.background = skyCur;
@@ -316,6 +420,7 @@ export const Residence3DViewer: React.FC = () => {
       sunLight.position.set(Math.cos(0.7) * 24, Math.max(4, Math.sin(sunElev) * 30), Math.sin(0.7) * 24);
       sunLight.intensity = sunInt;
       hemiLight.intensity = hemiInt;
+      scene.environmentIntensity = envInt;
       renderer.toneMappingExposure = exp;
       for (let i = 0; i < warmPoints.length; i++) {
         warmPoints[i].intensity = interiorPositions[i][3] * lampMult;
@@ -331,16 +436,18 @@ export const Residence3DViewer: React.FC = () => {
           lift = 22;
         }
         const targetY = item.baseY + lift;
-        item.obj.position.y += (targetY - item.obj.position.y) * 0.08;
+        if (Math.abs(targetY - item.obj.position.y) > 0.002) {
+          item.obj.position.y += (targetY - item.obj.position.y) * smooth;
+        }
       }
 
       // 3. Smooth damped camera fly-to presets
       if (camGoalRef.current.active) {
-        camera.position.lerp(camGoalRef.current.pos, 0.075);
-        controls.target.lerp(camGoalRef.current.target, 0.075);
+        camera.position.lerp(camGoalRef.current.pos, smooth);
+        controls.target.lerp(camGoalRef.current.target, smooth);
         if (
-          camera.position.distanceTo(camGoalRef.current.pos) < 0.05 &&
-          controls.target.distanceTo(camGoalRef.current.target) < 0.05
+          camera.position.distanceTo(camGoalRef.current.pos) < 0.04 &&
+          controls.target.distanceTo(camGoalRef.current.target) < 0.04
         ) {
           camGoalRef.current.active = false;
         }
@@ -357,6 +464,13 @@ export const Residence3DViewer: React.FC = () => {
       controls.removeEventListener('start', stopFly);
       controls.dispose();
       dracoLoader.dispose();
+      envTex.dispose();
+      pmrem.dispose();
+      cleanStuccoTex.dispose();
+      cleanStuccoMat.dispose();
+      cleanLawnMat.dispose();
+      cleanAluMat.dispose();
+      cleanSteelMat.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
