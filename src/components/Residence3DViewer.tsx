@@ -20,7 +20,7 @@ export interface CameraPreset {
 export const PRESETS: CameraPreset[] = [
   {id: 'hero',     label: 'Exterior Hero',   floor: 'all',     pos: [10.8, 3.2, 15.6],  target: [-0.4, 3.8, 0.8]},
   {id: 'garden',   label: 'Garden & Fountain', floor: 'garden', pos: [8.5, 2.6, 15.2],  target: [2.2, 1.3, 6.2]},
-  {id: 'portico',  label: 'Portico & SUV',   floor: 'ground',  pos: [-10.2, 2.1, 10.6], target: [-4.6, 1.3, 1.2]},
+  {id: 'portico',  label: 'Portico & RX-7',  floor: 'ground',  pos: [-10.2, 2.1, 10.6], target: [-4.9, 1.0, 1.2]},
   {id: 'living',   label: 'Living Room',     floor: 'ground',  pos: [1.65, 1.55, 3.65], target: [5.35, 1.48, 1.65]},
   {id: 'kitchen',  label: 'Modular Kitchen', floor: 'ground',  pos: [2.05, 1.58, -0.92], target: [4.55, 1.48, -3.55]},
   {id: 'bedroom',  label: 'Master Bedroom',  floor: 'first',   pos: [2.65, 5.42, 1.85], target: [6.05, 5.20, 2.05]},
@@ -392,7 +392,7 @@ export const Residence3DViewer: React.FC = () => {
         hemiInt = THREE.MathUtils.lerp(1.5, 1.28, t);
         envInt = THREE.MathUtils.lerp(0.85, 0.68, t);
         lampMult = THREE.MathUtils.lerp(0.4, 1.05, t);
-        exp = THREE.MathUtils.lerp(1.14, 1.24, t);
+        exp = THREE.MathUtils.lerp(1.06, 1.08, t);
       } else if (h <= 19.5) {
         const t = THREE.MathUtils.clamp((h - 16.5) / 3.0, 0, 1);
         skyCur.copy(skyGold).lerp(skyEve, t);
@@ -402,7 +402,7 @@ export const Residence3DViewer: React.FC = () => {
         hemiInt = THREE.MathUtils.lerp(1.28, 0.62, t);
         envInt = THREE.MathUtils.lerp(0.68, 0.38, t);
         lampMult = THREE.MathUtils.lerp(1.05, 1.95, t);
-        exp = THREE.MathUtils.lerp(1.24, 1.28, t);
+        exp = THREE.MathUtils.lerp(1.08, 1.18, t);
       } else {
         const t = THREE.MathUtils.clamp((h - 19.5) / 2.5, 0, 1);
         skyCur.copy(skyEve).lerp(skyNight, t);
@@ -538,7 +538,7 @@ export const Residence3DViewer: React.FC = () => {
       </header>
 
       {/* Right Narrow "LIFT" Panel (Premier-style floor selector) */}
-      <aside className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#D4AF37]/30 bg-[#0f0e0d]/72 p-2.5 backdrop-blur-md md:flex">
+      <aside className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#0f0e0d]/84 p-2.5 backdrop-blur-md md:flex">
         <div className="flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold tracking-[0.26em] text-[#D4AF37]">
           <Layers className="h-3 w-3" />
           THE LIFT
@@ -573,7 +573,7 @@ export const Residence3DViewer: React.FC = () => {
       {/* Bottom Floating Dock: Room Fly-In Presets + Day-to-Night Slider */}
       <footer className="fixed bottom-4 left-4 right-4 z-20 flex flex-col gap-2.5 md:bottom-6 md:left-6 md:right-6 md:flex-row md:items-end md:justify-between">
         {/* Room / Camera Presets */}
-        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[#D4AF37]/30 bg-[#0f0e0d]/72 p-2 backdrop-blur-md">
+        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[#D4AF37]/35 bg-[#0f0e0d]/84 p-2 backdrop-blur-md">
           <Camera className="mx-1.5 h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
           {PRESETS.map((p) => {
             const active = activePreset === p.id;
@@ -601,7 +601,7 @@ export const Residence3DViewer: React.FC = () => {
         </div>
 
         {/* Time-of-Day Glide Slider */}
-        <div className="flex items-center gap-3 rounded-xl border border-[#D4AF37]/30 bg-[#0f0e0d]/72 px-4 py-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-3 rounded-xl border border-[#D4AF37]/35 bg-[#0f0e0d]/84 px-4 py-2.5 backdrop-blur-md">
           <button onClick={() => setHour(13.0)} title="Daylight" className="text-[#F6F2E9]/70 hover:text-[#D4AF37]">
             <Sun className="h-4 w-4" />
           </button>
