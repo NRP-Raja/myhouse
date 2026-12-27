@@ -214,19 +214,135 @@ export const Residence3DViewer: React.FC = () => {
     const boxTmp = new THREE.Box3();
     const centerTmp = new THREE.Vector3();
 
-    // Clean warm off-white plaster micro-texture (replaces patchy glTF ShaderNodeMix fallback)
+    // Procedural Kathmandu Valley Sky Dome shader (Day -> Golden Hour -> Evening -> Night with stars & city horizon glow)
+    const skyUniforms = {
+      uTopColor: {value: new THREE.Color('#27324a')},
+      uMidColor: {value: new THREE.Color('#b8896d')},
+      uHorizonColor: {value: new THREE.Color('#f0c89d')},
+      uStarStrength: {value: 0.0},
+    };
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uMidColor;
+        uniform vec3 uHorizonColor;
+        uniform float uStarStrength;
+        varying vec3 vWorldPos;
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
+          col = mix(col, uTopColor, smoothstep(0.20, 0.85, h));
+          if (uStarStrength > 0.01 && h > 0.08) {
+            vec2 grid = floor(dir.xz / max(h, 0.22) * 140.0);
+            float n = hash(grid);
+            if (n > 0.994) {
+              float tw = (n - 0.994) / 0.006;
+              col += vec3(0.92, 0.95, 1.0) * tw * uStarStrength * smoothstep(0.08, 0.35, h);
+            }
+          }
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(145, 32, 20), skyMat);
+    scene.add(skyDome);
+
+    // Distant 360-degree Kathmandu Valley foothill silhouette (grounds the house in Nepal)
+    const hillGeo = new THREE.CylinderGeometry(82, 88, 18, 64, 1, true);
+    const hPos = hillGeo.attributes.position;
+    for (let i = 0; i < hPos.count; i++) {
+      const y = hPos.getY(i);
+      if (y > 0) {
+        const ang = Math.atan2(hPos.getZ(i), hPos.getX(i));
+        const ridge =
+          Math.sin(ang * 3.0) * 4.5 +
+          Math.sin(ang * 7.0 + 1.2) * 2.8 +
+          Math.cos(ang * 13.0 + 0.5) * 1.4;
+        hPos.setY(i, y + ridge);
+      }
+    }
+    hillGeo.computeVertexNormals();
+    const hillMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#2d3735'),
+      side: THREE.BackSide,
+      fog: true,
+    });
+    const hills = new THREE.Mesh(hillGeo, hillMat);
+    hills.position.y = 3.2;
+    scene.add(hills);
+
+    // Warm subtle stepping-stone & boundary-wall sconce pools (pop dramatically in Evening/Night)
+    const gardenGlowLights: THREE.PointLight[] = [];
+    const sconceSpots: [number, number, number][] = [
+      [-0.05, 0.35, 12.6],
+      [-0.05, 0.35, 10.2],
+      [-0.05, 0.35, 7.8],
+      [-1.55, 2.15, 5.15],
+      [1.45, 2.15, 5.15],
+      [-7.40, 1.55, 14.5],
+      [4.20, 1.55, 14.5],
+    ];
+    for (const [gx, gy, gz] of sconceSpots) {
+      const gl = new THREE.PointLight('#ffaa55', 0.0, 6.5, 2.0);
+      gl.position.set(gx, gy, gz);
+      scene.add(gl);
+      gardenGlowLights.push(gl);
+    }
+
+    // Subtle organic lawn canvas texture (replaces flat olive-green plane)
+    const lawnCanvas = document.createElement('canvas');
+    lawnCanvas.width = 512;
+    lawnCanvas.height = 512;
+    const lctx = lawnCanvas.getContext('2d');
+    if (lctx) {
+      lctx.fillStyle = '#4e5f36';
+      lctx.fillRect(0, 0, 512, 512);
+      for (let sx = 0; sx < 512; sx += 64) {
+        lctx.fillStyle = (sx / 64) % 2 === 0 ? 'rgba(110,132,74,0.16)' : 'rgba(42,52,28,0.14)';
+        lctx.fillRect(sx, 0, 32, 512);
+      }
+      for (let i = 0; i < 18000; i++) {
+        const px = Math.random() * 512;
+        const py = Math.random() * 512;
+        const a = Math.random() * 0.14;
+        lctx.fillStyle = Math.random() > 0.45 ? `rgba(128,150,82,${a})` : `rgba(48,60,30,${a})`;
+        lctx.fillRect(px, py, 2 + Math.random() * 2, 2 + Math.random() * 3);
+      }
+    }
+    const organicLawnTex = new THREE.CanvasTexture(lawnCanvas);
+    organicLawnTex.wrapS = THREE.RepeatWrapping;
+    organicLawnTex.wrapT = THREE.RepeatWrapping;
+    organicLawnTex.repeat.set(16, 16);
+    organicLawnTex.colorSpace = THREE.SRGBColorSpace;
+
+    // Clean warm off-white plaster micro-texture (toned slightly to prevent highlight blowout)
     const stuccoCanvas = document.createElement('canvas');
     stuccoCanvas.width = 256;
     stuccoCanvas.height = 256;
     const sctx = stuccoCanvas.getContext('2d');
     if (sctx) {
-      sctx.fillStyle = '#ece6dc';
+      sctx.fillStyle = '#e5dfd5';
       sctx.fillRect(0, 0, 256, 256);
       for (let i = 0; i < 6000; i++) {
         const px = Math.random() * 256;
         const py = Math.random() * 256;
-        const a = Math.random() * 0.045;
-        sctx.fillStyle = Math.random() > 0.5 ? `rgba(255,252,245,${a})` : `rgba(175,165,150,${a})`;
+        const a = Math.random() * 0.048;
+        sctx.fillStyle = Math.random() > 0.5 ? `rgba(255,252,245,${a})` : `rgba(165,155,140,${a})`;
         sctx.fillRect(px, py, 2 + Math.random() * 3, 2 + Math.random() * 3);
       }
     }
@@ -238,14 +354,15 @@ export const Residence3DViewer: React.FC = () => {
 
     const cleanStuccoMat = new THREE.MeshStandardMaterial({
       name: 'Clean_Warm_OffWhite_Stucco',
-      color: new THREE.Color('#efe9df'),
+      color: new THREE.Color('#e4ddd2'),
       map: cleanStuccoTex,
-      roughness: 0.88,
+      roughness: 0.90,
       metalness: 0.0,
     });
     const cleanLawnMat = new THREE.MeshStandardMaterial({
       name: 'Clean_Sunlit_Lawn',
-      color: new THREE.Color('#6a774b'),
+      color: new THREE.Color('#6f7e50'),
+      map: organicLawnTex,
       roughness: 0.96,
       metalness: 0.0,
     });
@@ -355,17 +472,15 @@ export const Residence3DViewer: React.FC = () => {
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
 
-    // Animation loop: frame-rate-independent smooth time-of-day glide, floor lifting, camera fly
+    // Animation loop: frame-rate-independent smooth time-of-day glide, sky dome, hills, warm pools & lift
     let rafId = 0;
     let lastTime = performance.now();
-    const skyDay = new THREE.Color('#c9d9eb');
-    const skyGold = new THREE.Color('#e6c9b2');
-    const skyEve = new THREE.Color('#34394a');
-    const skyNight = new THREE.Color('#0c111d');
-    const skyCur = new THREE.Color();
-    const sunDay = new THREE.Color('#fff7eb');
-    const sunGold = new THREE.Color('#ffc287');
-    const sunNight = new THREE.Color('#5a75a8');
+    const cDayTop = new THREE.Color('#4a7ab5'), cDayMid = new THREE.Color('#9ec0e6'), cDayHor = new THREE.Color('#e6edf5');
+    const cGoldTop = new THREE.Color('#39486b'), cGoldMid = new THREE.Color('#c89270'), cGoldHor = new THREE.Color('#f5c99b');
+    const cEveTop = new THREE.Color('#14192a'), cEveMid = new THREE.Color('#2c2d45'), cEveHor = new THREE.Color('#8f6250');
+    const cNightTop = new THREE.Color('#070a12'), cNightMid = new THREE.Color('#121829'), cNightHor = new THREE.Color('#322923');
+    const sunDay = new THREE.Color('#fff7eb'), sunGold = new THREE.Color('#ffbd7e'), sunNight = new THREE.Color('#5a75a8');
+    const hillDay = new THREE.Color('#4d6054'), hillGold = new THREE.Color('#3e4144'), hillNight = new THREE.Color('#141920');
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
@@ -374,49 +489,66 @@ export const Residence3DViewer: React.FC = () => {
       lastTime = now;
       const smooth = 1 - Math.exp(-5.5 * dt);
 
-      // 1. Time of day lighting interpolation (12=Noon, 17.2=Golden, 19.5=Evening, 22=Night)
       const h = hourRef.current;
       let sunElev = 0.65;
-      let sunInt = 2.45;
-      let hemiInt = 1.35;
-      let envInt = 0.72;
-      let lampMult = 0.8;
-      let exp = 1.2;
+      let sunInt = 2.2;
+      let hemiInt = 1.05;
+      let envInt = 0.58;
+      let lampMult = 0.9;
+      let sconceInt = 0.0;
+      let exp = 1.0;
 
       if (h <= 16.5) {
         const t = THREE.MathUtils.clamp((h - 12) / 4.5, 0, 1);
-        skyCur.copy(skyDay).lerp(skyGold, t);
+        skyUniforms.uTopColor.value.copy(cDayTop).lerp(cGoldTop, t);
+        skyUniforms.uMidColor.value.copy(cDayMid).lerp(cGoldMid, t);
+        skyUniforms.uHorizonColor.value.copy(cDayHor).lerp(cGoldHor, t);
+        skyUniforms.uStarStrength.value = 0.0;
+        hillMat.color.copy(hillDay).lerp(hillGold, t);
         sunLight.color.copy(sunDay).lerp(sunGold, t);
-        sunElev = THREE.MathUtils.lerp(1.15, 0.38, t);
-        sunInt = THREE.MathUtils.lerp(2.7, 2.3, t);
-        hemiInt = THREE.MathUtils.lerp(1.5, 1.28, t);
-        envInt = THREE.MathUtils.lerp(0.85, 0.68, t);
-        lampMult = THREE.MathUtils.lerp(0.4, 1.05, t);
-        exp = THREE.MathUtils.lerp(1.06, 1.08, t);
+        sunElev = THREE.MathUtils.lerp(1.15, 0.36, t);
+        sunInt = THREE.MathUtils.lerp(2.35, 2.05, t);
+        hemiInt = THREE.MathUtils.lerp(1.15, 0.88, t);
+        fillLight.intensity = THREE.MathUtils.lerp(0.65, 0.55, t);
+        envInt = THREE.MathUtils.lerp(0.65, 0.52, t);
+        lampMult = THREE.MathUtils.lerp(0.35, 1.05, t);
+        sconceInt = THREE.MathUtils.lerp(0.0, 2.2, t);
+        exp = THREE.MathUtils.lerp(0.96, 1.02, t);
       } else if (h <= 19.5) {
         const t = THREE.MathUtils.clamp((h - 16.5) / 3.0, 0, 1);
-        skyCur.copy(skyGold).lerp(skyEve, t);
-        sunLight.color.copy(sunGold).lerp(sunNight, t * 0.7);
-        sunElev = THREE.MathUtils.lerp(0.38, 0.14, t);
-        sunInt = THREE.MathUtils.lerp(2.3, 0.85, t);
-        hemiInt = THREE.MathUtils.lerp(1.28, 0.62, t);
-        envInt = THREE.MathUtils.lerp(0.68, 0.38, t);
-        lampMult = THREE.MathUtils.lerp(1.05, 1.95, t);
-        exp = THREE.MathUtils.lerp(1.08, 1.18, t);
+        skyUniforms.uTopColor.value.copy(cGoldTop).lerp(cEveTop, t);
+        skyUniforms.uMidColor.value.copy(cGoldMid).lerp(cEveMid, t);
+        skyUniforms.uHorizonColor.value.copy(cGoldHor).lerp(cEveHor, t);
+        skyUniforms.uStarStrength.value = THREE.MathUtils.lerp(0.0, 0.45, t);
+        hillMat.color.copy(hillGold).lerp(hillNight, t * 0.75);
+        sunLight.color.copy(sunGold).lerp(sunNight, t * 0.75);
+        sunElev = THREE.MathUtils.lerp(0.36, 0.14, t);
+        sunInt = THREE.MathUtils.lerp(2.05, 0.45, t);
+        hemiInt = THREE.MathUtils.lerp(0.88, 0.34, t);
+        fillLight.intensity = THREE.MathUtils.lerp(0.55, 0.22, t);
+        envInt = THREE.MathUtils.lerp(0.52, 0.24, t);
+        lampMult = THREE.MathUtils.lerp(1.05, 2.45, t);
+        sconceInt = THREE.MathUtils.lerp(2.2, 11.0, t);
+        exp = THREE.MathUtils.lerp(1.02, 1.08, t);
       } else {
         const t = THREE.MathUtils.clamp((h - 19.5) / 2.5, 0, 1);
-        skyCur.copy(skyEve).lerp(skyNight, t);
+        skyUniforms.uTopColor.value.copy(cEveTop).lerp(cNightTop, t);
+        skyUniforms.uMidColor.value.copy(cEveMid).lerp(cNightMid, t);
+        skyUniforms.uHorizonColor.value.copy(cEveHor).lerp(cNightHor, t);
+        skyUniforms.uStarStrength.value = THREE.MathUtils.lerp(0.45, 1.0, t);
+        hillMat.color.copy(hillNight);
         sunLight.color.copy(sunNight);
         sunElev = THREE.MathUtils.lerp(0.14, 0.45, t);
-        sunInt = THREE.MathUtils.lerp(0.85, 0.38, t);
-        hemiInt = THREE.MathUtils.lerp(0.62, 0.34, t);
-        envInt = THREE.MathUtils.lerp(0.38, 0.22, t);
-        lampMult = THREE.MathUtils.lerp(1.95, 2.5, t);
-        exp = THREE.MathUtils.lerp(1.28, 1.32, t);
+        sunInt = THREE.MathUtils.lerp(0.45, 0.18, t);
+        hemiInt = THREE.MathUtils.lerp(0.34, 0.16, t);
+        fillLight.intensity = THREE.MathUtils.lerp(0.22, 0.12, t);
+        envInt = THREE.MathUtils.lerp(0.24, 0.12, t);
+        lampMult = THREE.MathUtils.lerp(2.45, 3.15, t);
+        sconceInt = THREE.MathUtils.lerp(11.0, 15.0, t);
+        exp = THREE.MathUtils.lerp(1.08, 1.12, t);
       }
 
-      scene.background = skyCur;
-      if (scene.fog) (scene.fog as THREE.Fog).color.copy(skyCur);
+      if (scene.fog) (scene.fog as THREE.Fog).color.copy(skyUniforms.uHorizonColor.value);
       sunLight.position.set(Math.cos(0.7) * 24, Math.max(4, Math.sin(sunElev) * 30), Math.sin(0.7) * 24);
       sunLight.intensity = sunInt;
       hemiLight.intensity = hemiInt;
@@ -424,6 +556,9 @@ export const Residence3DViewer: React.FC = () => {
       renderer.toneMappingExposure = exp;
       for (let i = 0; i < warmPoints.length; i++) {
         warmPoints[i].intensity = interiorPositions[i][3] * lampMult;
+      }
+      for (let i = 0; i < gardenGlowLights.length; i++) {
+        gardenGlowLights[i].intensity = sconceInt;
       }
 
       // 2. Smoothly lift upper floors away (Premier "open the floor" feel)
@@ -466,6 +601,11 @@ export const Residence3DViewer: React.FC = () => {
       dracoLoader.dispose();
       envTex.dispose();
       pmrem.dispose();
+      skyMat.dispose();
+      skyDome.geometry.dispose();
+      hillGeo.dispose();
+      hillMat.dispose();
+      organicLawnTex.dispose();
       cleanStuccoTex.dispose();
       cleanStuccoMat.dispose();
       cleanLawnMat.dispose();
@@ -508,7 +648,7 @@ export const Residence3DViewer: React.FC = () => {
 
       {/* Top Brand Bar (Floating Premier Glass) */}
       <header className="pointer-events-none fixed left-0 right-0 top-0 z-20 flex items-center justify-between px-5 py-4 md:px-8">
-        <div className="pointer-events-auto rounded-lg border border-[#D4AF37]/30 bg-[#0f0e0d]/70 px-4 py-2.5 backdrop-blur-md">
+        <div className="pointer-events-auto rounded-xl border border-[#D4AF37]/45 bg-[#0c0b0a]/92 px-4 py-2.5 shadow-2xl backdrop-blur-xl">
           <div className="text-[10px] font-medium tracking-[0.32em] text-[#D4AF37]">
             KATHMANDU &nbsp;•&nbsp; EXACT BLENDER PBR
           </div>
@@ -520,7 +660,7 @@ export const Residence3DViewer: React.FC = () => {
         <div className="pointer-events-auto flex items-center gap-2.5">
           <button
             onClick={() => setGalleryOpen(true)}
-            className="flex items-center gap-2 rounded-lg border border-white/15 bg-[#0f0e0d]/70 px-3.5 py-2 text-xs tracking-[0.14em] text-[#F6F2E9] backdrop-blur-md transition hover:border-[#D4AF37]/60"
+            className="flex items-center gap-2 rounded-xl border border-[#D4AF37]/35 bg-[#0c0b0a]/92 px-3.5 py-2 text-xs tracking-[0.14em] text-[#F6F2E9] shadow-xl backdrop-blur-xl transition hover:border-[#D4AF37]/75"
           >
             <ImageIcon className="h-3.5 w-3.5 text-[#D4AF37]" />
             <span className="hidden sm:inline">CYCLES RENDERS</span>
@@ -537,8 +677,8 @@ export const Residence3DViewer: React.FC = () => {
         </div>
       </header>
 
-      {/* Right Narrow "LIFT" Panel (Premier-style floor selector) */}
-      <aside className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#0f0e0d]/84 p-2.5 backdrop-blur-md md:flex">
+      {/* Right Narrow "LIFT" Panel (High-contrast matte dark glass) */}
+      <aside className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#D4AF37]/45 bg-[#0c0b0a]/92 p-2.5 shadow-2xl backdrop-blur-xl md:flex">
         <div className="flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold tracking-[0.26em] text-[#D4AF37]">
           <Layers className="h-3 w-3" />
           THE LIFT
@@ -573,7 +713,7 @@ export const Residence3DViewer: React.FC = () => {
       {/* Bottom Floating Dock: Room Fly-In Presets + Day-to-Night Slider */}
       <footer className="fixed bottom-4 left-4 right-4 z-20 flex flex-col gap-2.5 md:bottom-6 md:left-6 md:right-6 md:flex-row md:items-end md:justify-between">
         {/* Room / Camera Presets */}
-        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[#D4AF37]/35 bg-[#0f0e0d]/84 p-2 backdrop-blur-md">
+        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[#D4AF37]/45 bg-[#0c0b0a]/92 p-2 shadow-2xl backdrop-blur-xl">
           <Camera className="mx-1.5 h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
           {PRESETS.map((p) => {
             const active = activePreset === p.id;
@@ -601,7 +741,7 @@ export const Residence3DViewer: React.FC = () => {
         </div>
 
         {/* Time-of-Day Glide Slider */}
-        <div className="flex items-center gap-3 rounded-xl border border-[#D4AF37]/35 bg-[#0f0e0d]/84 px-4 py-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-3 rounded-xl border border-[#D4AF37]/45 bg-[#0c0b0a]/92 px-4 py-2.5 shadow-2xl backdrop-blur-xl">
           <button onClick={() => setHour(13.0)} title="Daylight" className="text-[#F6F2E9]/70 hover:text-[#D4AF37]">
             <Sun className="h-4 w-4" />
           </button>
